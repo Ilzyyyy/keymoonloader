@@ -88,11 +88,11 @@ h2{font-size:15px;margin:0 0 12px}
 const $ = (id) => document.getElementById(id);
 let token = '';
 let me = null;
-try { token = sessionStorage.getItem('token') || ''; } catch (e) {}
+try { token = localStorage.getItem('token') || ''; } catch (e) {}
 
 function setToken(t) {
   token = t;
-  try { sessionStorage.setItem('token', t); } catch (e) {}
+  try { localStorage.setItem('token', t); } catch (e) {}
 }
 
 function showLogin() {
@@ -240,7 +240,10 @@ $('accountForm').onsubmit = (e) => {
 };
 $('refresh').onclick = () => run(load);
 $('logout').onclick = () => { showLogin(); $('msg').textContent = ''; };
-if (token) run(load);
+if (token) {
+  $('login').hidden = true;
+  run(load).then(() => { if ($('app').hidden) $('login').hidden = false; });
+}
 </script>
 </body>
 </html>

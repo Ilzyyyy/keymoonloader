@@ -4,7 +4,7 @@ const { db } = require('./db');
 const ROLES = ['owner', 'seller', 'vip'];
 const ROOT = 'owner'; // akun utama, password-nya dari env ADMIN_PASSWORD
 const USERNAME = /^[a-z0-9_]{3,20}$/;
-const SESSION_MS = 12 * 3600 * 1000;
+const SESSION_MS = 30 * 24 * 3600 * 1000; // login tersimpan 30 hari
 
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
 const same = (a, b) => crypto.timingSafeEqual(sha(a), sha(b));
