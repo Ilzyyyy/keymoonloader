@@ -13,7 +13,7 @@ h1{font-size:20px;margin:0 0 16px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
 form{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
 label{display:flex;flex-direction:column;gap:4px;color:var(--mute);font-size:12px}
-input,button{font:inherit;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--text);padding:8px 10px}
+input,select,button{font:inherit;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--text);padding:8px 10px}
 button{cursor:pointer}
 button.main{background:var(--accent);border-color:var(--accent);color:#06210f;font-weight:600}
 .scroll{overflow-x:auto}
@@ -24,6 +24,10 @@ code{font-size:13px;cursor:pointer}
 .aktif{color:var(--accent)}.expired,.banned{color:var(--bad)}.baru{color:var(--warn)}
 td button{padding:3px 8px;margin-right:4px;font-size:12px}
 #msg{color:var(--warn);min-height:21px}
+#login{max-width:320px;margin:48px auto}
+#loginForm{flex-direction:column;align-items:stretch}
+#who{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;color:var(--mute)}
+h2{font-size:15px;margin:0 0 12px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -34,41 +38,79 @@ td button{padding:3px 8px;margin-right:4px;font-size:12px}
 
   <div class="card" id="login">
     <form id="loginForm">
-      <label>Password admin<input type="password" id="pass" required></label>
+      <label>Username<input id="user" autocomplete="username" autocapitalize="none" required></label>
+      <label>Password<input type="password" id="pass" autocomplete="current-password" required></label>
       <button class="main">Masuk</button>
     </form>
   </div>
 
   <div id="app" hidden>
-    <div class="card">
+    <div id="who"><span id="whoText"></span><span><button id="refresh">Refresh</button> <button id="logout">Keluar</button></span></div>
+
+    <div class="card" id="createCard">
+      <h2>Buat key</h2>
       <form id="createForm">
         <label>Durasi (1-30 hari)<input type="number" id="days" min="1" max="30" value="7" required></label>
-        <label>Role<input id="role" list="roles" value="User" maxlength="30" required></label>
-        <datalist id="roles"><option value="User"><option value="VIP"><option value="Admin"></datalist>
+        <label id="roleField">Role key<select id="role"><option value="vip">vip</option><option value="seller">seller</option><option value="owner">owner</option></select></label>
+        <label>Akun VIP pemilik (opsional)<input id="holder" autocapitalize="none" maxlength="20"></label>
         <label>Jumlah key<input type="number" id="qty" min="1" max="50" value="1" required></label>
         <button class="main">Buat key</button>
-        <button type="button" id="refresh">Refresh</button>
       </form>
     </div>
+
     <div class="card scroll">
       <table>
-        <thead><tr><th>Key (klik = salin)</th><th>Role</th><th>Status</th><th>Durasi</th><th>Expired</th><th>Sisa</th><th>Device</th><th>Terakhir online</th><th>Aksi</th></tr></thead>
+        <thead><tr><th>Key (klik = salin)</th><th>Role</th><th>Status</th><th>Durasi</th><th>Expired</th><th>Sisa</th><th>Device</th><th>Terakhir online</th><th>Pemilik</th><th>Dibuat oleh</th><th class="act">Aksi</th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
+    </div>
+
+    <div id="accountArea">
+      <div class="card">
+        <h2>Buat akun</h2>
+        <form id="accountForm">
+          <label>Username<input id="newUser" autocomplete="off" autocapitalize="none" minlength="3" maxlength="20" required></label>
+          <label>Password (min. 8)<input type="password" id="newPass" autocomplete="new-password" minlength="8" required></label>
+          <label>Role<select id="newRole"><option value="seller">seller</option><option value="vip">vip</option><option value="owner">owner</option></select></label>
+          <button class="main">Buat akun</button>
+        </form>
+      </div>
+      <div class="card scroll">
+        <table>
+          <thead><tr><th>Username</th><th>Role</th><th>Dibuat</th><th>Aksi</th></tr></thead>
+          <tbody id="accounts"></tbody>
+        </table>
+      </div>
     </div>
   </div>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-let password = '';
+let token = '';
+let me = null;
+try { token = sessionStorage.getItem('token') || ''; } catch (e) {}
+
+function setToken(t) {
+  token = t;
+  try { sessionStorage.setItem('token', t); } catch (e) {}
+}
+
+function showLogin() {
+  setToken('');
+  $('app').hidden = true;
+  $('login').hidden = false;
+  $('rows').replaceChildren();
+  $('accounts').replaceChildren();
+}
 
 async function api(body) {
   const r = await fetch('/api/admin', {
     method: body ? 'POST' : 'GET',
-    headers: { 'x-admin-password': password, 'Content-Type': 'application/json' },
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await r.json().catch(() => ({}));
+  if (r.status === 401) showLogin();
   if (!r.ok) throw new Error(data.message || 'Error ' + r.status);
   return data;
 }
@@ -96,20 +138,33 @@ function cell(tr, text, cls) {
   return td;
 }
 
-function button(td, label, action, key, ask) {
+function button(td, label, onClick) {
   const b = document.createElement('button');
   b.textContent = label;
-  b.onclick = () => {
-    if (ask && !confirm(ask)) return;
-    run(async () => { await api({ action, key }); await load(); });
-  };
+  b.onclick = onClick;
   td.appendChild(b);
 }
 
+const act = (body, ask) => () => {
+  if (ask && !confirm(ask)) return;
+  run(async () => { await api(body); await load(); });
+};
+
 async function load() {
-  const { keys } = await api();
+  const data = await api();
+  me = data.me;
+  const owner = me.role === 'owner';
+  const manage = me.role !== 'vip';
+  $('login').hidden = true;
+  $('app').hidden = false;
+  $('whoText').textContent = me.username + ' (' + me.role + ')';
+  $('createCard').hidden = !manage;
+  $('roleField').hidden = !owner;
+  $('accountArea').hidden = !owner;
+  document.querySelector('th.act').hidden = !manage;
+
   $('rows').replaceChildren();
-  for (const k of keys) {
+  for (const k of data.keys) {
     const tr = $('rows').insertRow();
     const code = document.createElement('code');
     code.textContent = k.key;
@@ -122,10 +177,27 @@ async function load() {
     cell(tr, remaining(k));
     cell(tr, k.device_id ? (k.device_name || '?') + ' (' + k.device_id + ')' : '-');
     cell(tr, date(k.last_seen));
+    cell(tr, k.holder || '-');
+    cell(tr, k.created_by || '-');
+    if (!manage) continue;
     const td = tr.insertCell();
-    button(td, 'Reset device', 'reset', k.key, 'Lepas device dari key ini?');
-    button(td, k.banned ? 'Unban' : 'Ban', k.banned ? 'unban' : 'ban', k.key);
-    button(td, 'Hapus', 'delete', k.key, 'Hapus key ' + k.key + '?');
+    button(td, 'Reset device', act({ action: 'reset', key: k.key }, 'Lepas device dari key ini?'));
+    button(td, k.banned ? 'Unban' : 'Ban', act({ action: k.banned ? 'unban' : 'ban', key: k.key }));
+    button(td, 'Hapus', act({ action: 'delete', key: k.key }, 'Hapus key ' + k.key + '?'));
+  }
+
+  $('accounts').replaceChildren();
+  for (const a of data.accounts || []) {
+    const tr = $('accounts').insertRow();
+    cell(tr, a.username);
+    cell(tr, a.role);
+    cell(tr, date(a.created_at));
+    const td = tr.insertCell();
+    button(td, 'Ganti password', () => {
+      const password = prompt('Password baru untuk ' + a.username + ' (min. 8 karakter)');
+      if (password) act({ action: 'account_password', username: a.username, password })();
+    });
+    button(td, 'Hapus', act({ action: 'account_delete', username: a.username }, 'Hapus akun ' + a.username + '?'));
   }
 }
 
@@ -136,18 +208,39 @@ async function run(fn) {
 
 $('loginForm').onsubmit = (e) => {
   e.preventDefault();
-  password = $('pass').value;
-  run(async () => { await load(); $('login').hidden = true; $('app').hidden = false; });
+  run(async () => {
+    const r = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: $('user').value, password: $('pass').value }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.message || 'Error ' + r.status);
+    setToken(data.token);
+    $('pass').value = '';
+    await load();
+  });
 };
 $('createForm').onsubmit = (e) => {
   e.preventDefault();
   run(async () => {
-    const { created } = await api({ action: 'create', days: +$('days').value, role: $('role').value, qty: +$('qty').value });
+    const { created } = await api({ action: 'create', days: +$('days').value, role: $('role').value, holder: $('holder').value, qty: +$('qty').value });
     await load();
     $('msg').textContent = created.length + ' key dibuat';
   });
 };
+$('accountForm').onsubmit = (e) => {
+  e.preventDefault();
+  run(async () => {
+    await api({ action: 'account_create', username: $('newUser').value, password: $('newPass').value, role: $('newRole').value });
+    e.target.reset();
+    await load();
+    $('msg').textContent = 'Akun dibuat';
+  });
+};
 $('refresh').onclick = () => run(load);
+$('logout').onclick = () => { showLogin(); $('msg').textContent = ''; };
+if (token) run(load);
 </script>
 </body>
 </html>

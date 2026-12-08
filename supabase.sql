@@ -33,3 +33,21 @@ revoke all on public.licenses from anon, authenticated;
 grant select, insert, update, delete on public.licenses to anon;
 create policy server_only on public.licenses for all to anon
   using ((select private.is_server())) with check ((select private.is_server()));
+
+-- Akun panel: owner, seller, vip
+create table public.accounts (
+  username text primary key check (username ~ '^[a-z0-9_]{3,20}$'),
+  pass_hash text not null,
+  role text not null check (role in ('owner','seller','vip')),
+  failed int not null default 0,
+  locked_until timestamptz,
+  created_at timestamptz not null default now()
+);
+alter table public.accounts enable row level security;
+revoke all on public.accounts from anon, authenticated;
+grant select, insert, update, delete on public.accounts to anon;
+create policy server_only on public.accounts for all to anon
+  using ((select private.is_server())) with check ((select private.is_server()));
+
+alter table public.licenses add column created_by text, add column holder text;
+alter table public.licenses alter column role set default 'vip';
