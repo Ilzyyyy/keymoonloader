@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoFish Panel</title>
+<style>
+:root{--bg:#0d1417;--card:#152126;--line:#26383f;--text:#e6f0ee;--mute:#8aa3a8;--accent:#33e08a;--bad:#ff6b6b;--warn:#ffcc4d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,sans-serif;padding:24px 16px}
+main{max-width:1000px;margin:auto}
+h1{font-size:20px;margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+form{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+label{display:flex;flex-direction:column;gap:4px;color:var(--mute);font-size:12px}
+input,button{font:inherit;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--text);padding:8px 10px}
+button{cursor:pointer}
+button.main{background:var(--accent);border-color:var(--accent);color:#06210f;font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;white-space:nowrap}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
+th{color:var(--mute);font-weight:500;font-size:12px}
+code{font-size:13px;cursor:pointer}
+.aktif{color:var(--accent)}.expired,.banned{color:var(--bad)}.baru{color:var(--warn)}
+td button{padding:3px 8px;margin-right:4px;font-size:12px}
+#msg{color:var(--warn);min-height:21px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>AutoFish Panel</h1>
+  <div id="msg"></div>
+
+  <div class="card" id="login">
+    <form id="loginForm">
+      <label>Password admin<input type="password" id="pass" required></label>
+      <button class="main">Masuk</button>
+    </form>
+  </div>
+
+  <div id="app" hidden>
+    <div class="card">
+      <form id="createForm">
+        <label>Durasi (1-30 hari)<input type="number" id="days" min="1" max="30" value="7" required></label>
+        <label>Role<input id="role" list="roles" value="User" maxlength="30" required></label>
+        <datalist id="roles"><option value="User"><option value="VIP"><option value="Admin"></datalist>
+        <label>Jumlah key<input type="number" id="qty" min="1" max="50" value="1" required></label>
+        <button class="main">Buat key</button>
+        <button type="button" id="refresh">Refresh</button>
+      </form>
+    </div>
+    <div class="card scroll">
+      <table>
+        <thead><tr><th>Key (klik = salin)</th><th>Role</th><th>Status</th><th>Durasi</th><th>Expired</th><th>Sisa</th><th>Device</th><th>Terakhir online</th><th>Aksi</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let password = '';
+
+async function api(body) {
+  const r = await fetch('/api/admin', {
+    method: body ? 'POST' : 'GET',
+    headers: { 'x-admin-password': password, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.message || 'Error ' + r.status);
+  return data;
+}
+
+const date = (s) => s ? new Date(s).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '-';
+
+function remaining(k) {
+  if (!k.expires_at) return '-';
+  const s = (Date.parse(k.expires_at) - Date.now()) / 1000;
+  if (s <= 0) return 'habis';
+  return Math.floor(s / 86400) + 'h ' + Math.floor(s % 86400 / 3600) + 'j ' + Math.floor(s % 3600 / 60) + 'm';
+}
+
+function status(k) {
+  if (k.banned) return 'banned';
+  if (!k.activated_at) return 'baru';
+  return Date.parse(k.expires_at) > Date.now() ? 'aktif' : 'expired';
+}
+
+// textContent dipakai di semua sel karena nama device datang dari klien
+function cell(tr, text, cls) {
+  const td = tr.insertCell();
+  td.textContent = text;
+  if (cls) td.className = cls;
+  return td;
+}
+
+function button(td, label, action, key, ask) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.onclick = () => {
+    if (ask && !confirm(ask)) return;
+    run(async () => { await api({ action, key }); await load(); });
+  };
+  td.appendChild(b);
+}
+
+async function load() {
+  const { keys } = await api();
+  $('rows').replaceChildren();
+  for (const k of keys) {
+    const tr = $('rows').insertRow();
+    const code = document.createElement('code');
+    code.textContent = k.key;
+    code.onclick = () => run(async () => { await navigator.clipboard.writeText(k.key); $('msg').textContent = 'Key disalin'; });
+    tr.insertCell().appendChild(code);
+    cell(tr, k.role);
+    cell(tr, status(k), status(k));
+    cell(tr, k.days + ' hari');
+    cell(tr, date(k.expires_at));
+    cell(tr, remaining(k));
+    cell(tr, k.device_id ? (k.device_name || '?') + ' (' + k.device_id + ')' : '-');
+    cell(tr, date(k.last_seen));
+    const td = tr.insertCell();
+    button(td, 'Reset device', 'reset', k.key, 'Lepas device dari key ini?');
+    button(td, k.banned ? 'Unban' : 'Ban', k.banned ? 'unban' : 'ban', k.key);
+    button(td, 'Hapus', 'delete', k.key, 'Hapus key ' + k.key + '?');
+  }
+}
+
+async function run(fn) {
+  $('msg').textContent = '';
+  try { await fn(); } catch (e) { $('msg').textContent = e.message; }
+}
+
+$('loginForm').onsubmit = (e) => {
+  e.preventDefault();
+  password = $('pass').value;
+  run(async () => { await load(); $('login').hidden = true; $('app').hidden = false; });
+};
+$('createForm').onsubmit = (e) => {
+  e.preventDefault();
+  run(async () => {
+    const { created } = await api({ action: 'create', days: +$('days').value, role: $('role').value, qty: +$('qty').value });
+    await load();
+    $('msg').textContent = created.length + ' key dibuat';
+  });
+};
+$('refresh').onclick = () => run(load);
+</script>
+</body>
+</html>
