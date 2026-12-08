@@ -21,7 +21,7 @@ local DELAY_NEXT    = 2.5            -- jeda sebelum /fish berikutnya setelah da
 local MAX_BUSY      = 3              -- "Anda sedang memancing" beruntun sebanyak ini -> /cancelfish lalu ulang
 
 -- ===== LISENSI =====
-local LICENSE_URL    = "https://GANTI-INI.vercel.app/api/verify"   -- ganti pakai domain web lu
+local LICENSE_URL    = "https://keymoonloader.vercel.app/api/verify"
 local KEY_CMD        = "fkey"        -- /fkey KEY untuk aktivasi, /fkey untuk cek sisa waktu
 local CHECK_EVERY    = 300           -- cek ulang key ke server (detik)
 local MAX_NET_FAIL   = 3             -- server tidak bisa dihubungi sebanyak ini beruntun -> mati
